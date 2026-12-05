@@ -56,10 +56,31 @@ pip install -e ".[pgvector]"
 python examples/demo.py --backend pgvector
 ```
 
-Note: the pgvector path uses a clearly-labeled demo-only pseudo-embedder
-(`insecure_demo_embed`) so it runs without an embedding model or API key.
+To run against Weaviate instead (same permission semantics, ACL check as a
+`contains_any` filter before vector ranking):
+
+```bash
+docker compose up -d
+export WEAVIATE_URL=http://localhost:8080
+pip install -e ".[weaviate]"
+python examples/demo.py --backend weaviate
+```
+
+Both database paths use a clearly-labeled demo-only pseudo-embedder
+(`insecure_demo_embed`) so they run without an embedding model or API key.
 It carries no semantic meaning; swap in a real embedding model for serious use.
 The permission logic is identical either way, which is the point.
+
+To measure the cost of the two orderings, pre-filter vs post-filter:
+
+```bash
+python examples/benchmark.py
+```
+
+It builds a synthetic corpus on the in-memory backend (no infrastructure),
+times permission-check-before-ranking against rank-everything-then-discard,
+and reports the latency gap plus the recall post-filtering loses when
+forbidden docs occupy top-k slots.
 
 ## Layout
 
@@ -72,16 +93,23 @@ The permission logic is identical either way, which is the point.
   semantics: an in-memory backend for the demo and a pgvector backend that
   pushes the ACL check into the SQL `WHERE` clause (with a GIN index so the
   check stays fast). Constructors do no I/O; use `PgVectorStore.connect()`.
+- `src/rag_permissions/weaviate_store.py` — the same contract on Weaviate:
+  the ACL check is a `contains_any` filter on the `acl` property, applied
+  before vector ranking. Bring-your-own vectors, so no embedding module or
+  API key is needed. Constructors do no I/O; use `WeaviateStore.connect()`.
 - `examples/demo.py` — the runnable story: seed, query as three users, show
-  the slices.
+  the slices. `--backend memory|pgvector|weaviate`.
+- `examples/benchmark.py` — pre-filter vs post-filter latency comparison on
+  a synthetic corpus, plus the recall post-filtering loses. No infrastructure.
 - `tests/test_acl.py` — leak tests. The whole point in executable form.
 
 ## Roadmap
 
 - [x] CI gate: the build fails if any leak test fails (`.github/workflows/ci.yml`)
-- [ ] Weaviate backend alongside pgvector
+- [x] Weaviate backend alongside pgvector
 - [ ] Group-membership change propagation (stale permission windows)
 - [ ] Latency comparison: pre-filter vs post-filter at 1M chunks
+  (`examples/benchmark.py` measures the same gap at smaller N with no infra)
 
 ## Companion reading
 
