@@ -1,7 +1,7 @@
 """Runnable story: same query, three users, three different slices.
 
     pip install -e .
-    python examples/demo.py [--backend pgvector]   # pgvector needs DATABASE_URL
+    python examples/demo.py [--backend pgvector|weaviate]  # needs DATABASE_URL / WEAVIATE_URL
 """
 from __future__ import annotations
 
@@ -9,9 +9,10 @@ import argparse
 
 from rag_permissions.acl import Document, User
 from rag_permissions.store import InMemoryStore, PgVectorStore
+from rag_permissions.weaviate_store import WeaviateStore
 
 
-def seed(store: InMemoryStore | PgVectorStore) -> None:
+def seed(store: InMemoryStore | PgVectorStore | WeaviateStore) -> None:
     store.add(
         Document(id="d1", text="Q3 roadmap for the payments team",
                  acl={"alice", "team-payments"})
@@ -30,12 +31,16 @@ def seed(store: InMemoryStore | PgVectorStore) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--backend", choices=["memory", "pgvector"], default="memory")
+    parser.add_argument("--backend", choices=["memory", "pgvector", "weaviate"],
+                        default="memory")
     args = parser.parse_args()
 
-    store: InMemoryStore | PgVectorStore = (
-        PgVectorStore.connect() if args.backend == "pgvector" else InMemoryStore()
-    )
+    if args.backend == "pgvector":
+        store: InMemoryStore | PgVectorStore | WeaviateStore = PgVectorStore.connect()
+    elif args.backend == "weaviate":
+        store = WeaviateStore.connect()
+    else:
+        store = InMemoryStore()
     try:
         seed(store)
 
@@ -53,7 +58,7 @@ def main() -> None:
             assert not leaked, f"LEAK: {user.id} saw {leaked}"
         print("\nNo leaks. d5 (empty ACL) reached nobody. That is the whole demo.")
     finally:
-        if isinstance(store, PgVectorStore):
+        if isinstance(store, (PgVectorStore, WeaviateStore)):
             store.close()
 
 
